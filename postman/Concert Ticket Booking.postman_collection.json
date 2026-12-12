@@ -1,0 +1,808 @@
+{
+  "info": {
+    "name": "Concert Ticket Booking API",
+    "description": "API จองตั๋วคอนเสิร์ต (Express 5 + TypeScript + PostgreSQL)\n\n**ก่อนเริ่ม** — `docker compose up -d` แล้ว `cd backend && npm run dev`\n\n**ยิง request ไหนก่อนก็ได้** — collection มี pre-request script ที่ไปดึง eventId / zoneId / seatIds จริงมาเติมให้เองเมื่อยังไม่มีค่า จึงไม่ต้องไล่รันตามลำดับหรือก๊อป UUID เอง และกด Run collection ทีเดียวก็ได้\n\nทุก response สำเร็จอยู่ในรูป `{ \"data\": ... }` และ error อยู่ในรูป `{ \"error\": { \"code\", \"message\" } }` เสมอ — frontend ตัดสินใจจาก `code` ไม่ใช่ข้อความ",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// เติม id ให้อัตโนมัติถ้ายังไม่มีค่า — จะได้กดยิง request ไหนก่อนก็ได้",
+          "// โดยไม่ต้องไล่รันข้อ 2-4 เพื่อเก็บ id เอง",
+          "const base = pm.collectionVariables.get('baseUrl');",
+          "const ready = ['eventId', 'otherEventId', 'zoneId', 'seatIdsJson', 'freeSeatId']",
+          "  .every((key) => pm.collectionVariables.get(key));",
+          "",
+          "if (!ready) {",
+          "  pm.sendRequest(`${base}/api/events`, (err, res) => {",
+          "    if (err) { return; }",
+          "    const events = res.json().data;",
+          "    const target = [...events].sort((a, b) => b.seatsLeft - a.seatsLeft)[0];",
+          "    pm.collectionVariables.set('eventId', target.id);",
+          "    pm.collectionVariables.set('otherEventId', events.find((e) => e.id !== target.id).id);",
+          "",
+          "    pm.sendRequest(`${base}/api/events/${target.id}`, (err2, res2) => {",
+          "      if (err2) { return; }",
+          "      const zone = res2.json().data.zones.find((z) => z.availableSeats >= 3);",
+          "      pm.collectionVariables.set('zoneId', zone.id);",
+          "",
+          "      pm.sendRequest(`${base}/api/zones/${zone.id}/seats`, (err3, res3) => {",
+          "        if (err3) { return; }",
+          "        const free = res3.json().data.filter((s) => !s.booked);",
+          "        pm.collectionVariables.set('seatIdsJson', JSON.stringify(free.slice(0, 2).map((s) => s.id)));",
+          "        pm.collectionVariables.set('freeSeatId', free[2].id);",
+          "      });",
+          "    });",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "bookingCode",
+      "value": "CNT-DEMO01",
+      "type": "string"
+    },
+    {
+      "key": "eventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "otherEventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "zoneId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "seatIdsJson",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "takenSeatIdsJson",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "freeSeatId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Flow การจอง (รันตามลำดับ)",
+      "item": [
+        {
+          "name": "1. Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "ตรวจว่า API และ database พร้อมใช้งาน"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('status = ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. รายการคอนเสิร์ต",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "events"
+              ]
+            },
+            "description": "หน้าแรกของเว็บเรียกเส้นนี้ แสดงชื่องาน วันแสดง ช่วงราคา และที่นั่งคงเหลือ"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const events = pm.response.json().data;",
+                  "",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('มีคอนเสิร์ตอย่างน้อย 1 งาน', () => pm.expect(events).to.be.an('array').that.is.not.empty);",
+                  "pm.test('ราคาเป็นตัวเลข ไม่ใช่ string', () => pm.expect(events[0].minPrice).to.be.a('number'));",
+                  "",
+                  "const target = [...events].sort((a, b) => b.seatsLeft - a.seatsLeft)[0];",
+                  "pm.collectionVariables.set('eventId', target.id);",
+                  "pm.collectionVariables.set('otherEventId', events.find((e) => e.id !== target.id).id);",
+                  "console.log('เลือกงาน:', target.title);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. รายละเอียดคอนเสิร์ต + โซน",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/events/{{eventId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "events",
+                "{{eventId}}"
+              ]
+            },
+            "description": "หน้าเลือกประเภทบัตร คืนรายละเอียดงานพร้อมทุกโซนและจำนวนที่นั่งว่าง"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const detail = pm.response.json().data;",
+                  "",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('มีรายการโซน', () => pm.expect(detail.zones).to.be.an('array').that.is.not.empty);",
+                  "",
+                  "const zone = detail.zones.find((z) => z.availableSeats >= 3);",
+                  "pm.test('มีโซนที่ว่างอย่างน้อย 3 ที่', () => pm.expect(zone).to.not.be.undefined);",
+                  "pm.collectionVariables.set('zoneId', zone.id);",
+                  "console.log('เลือกโซน:', zone.name, zone.availableSeats + '/' + zone.totalSeats);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. ผังที่นั่งของโซน",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/zones/{{zoneId}}/seats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "zones",
+                "{{zoneId}}",
+                "seats"
+              ]
+            },
+            "description": "วาดผังที่นั่ง — ที่นั่งที่ booked=true จะกดไม่ได้"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const seats = pm.response.json().data;",
+                  "const free = seats.filter((s) => !s.booked);",
+                  "",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ทุกที่นั่งมี flag booked', () => pm.expect(seats.every((s) => typeof s.booked === 'boolean')).to.be.true);",
+                  "pm.test('มีที่นั่งว่างอย่างน้อย 3 ที่', () => pm.expect(free.length).to.be.at.least(3));",
+                  "",
+                  "console.log('ที่นั่งว่าง:', free.length + '/' + seats.length);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. สร้างการจอง",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings"
+              ]
+            },
+            "description": "จองที่นั่งทั้งหมดในคำขอเดียวแบบ all-or-nothing\n\npre-request script เลือกที่นั่งว่างให้ใหม่ทุกครั้ง จึงกดซ้ำได้เรื่อย ๆ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"seatIds\": {{seatIdsJson}},\n  \"customerName\": \"สมชาย ใจดี\",\n  \"customerEmail\": \"somchai@example.com\",\n  \"customerPhone\": \"0812345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// เลือกที่นั่งว่าง 2 ที่ ณ ตอนยิง — กดซ้ำกี่รอบก็ได้ 201 ไม่ชน SEAT_TAKEN",
+                  "const base = pm.collectionVariables.get('baseUrl');",
+                  "pm.sendRequest(`${base}/api/zones/${pm.collectionVariables.get('zoneId')}/seats`, (err, res) => {",
+                  "  if (err) { return; }",
+                  "  const free = res.json().data.filter((s) => !s.booked);",
+                  "  pm.collectionVariables.set('seatIdsJson', JSON.stringify(free.slice(0, 2).map((s) => s.id)));",
+                  "  pm.collectionVariables.set('freeSeatId', free[2].id);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const booking = pm.response.json().data;",
+                  "",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('ได้รหัสการจองรูปแบบ CNT-XXXXXX', () => pm.expect(booking.bookingCode).to.match(/^CNT-[A-Z2-9]{6}$/));",
+                  "pm.test('status = CONFIRMED', () => pm.expect(booking.status).to.eql('CONFIRMED'));",
+                  "pm.test('ยอดรวม = ผลรวมราคาที่นั่ง', () => {",
+                  "  const sum = booking.seats.reduce((total, seat) => total + seat.price, 0);",
+                  "  pm.expect(booking.totalAmount).to.eql(sum);",
+                  "});",
+                  "pm.test('ราคาเป็นตัวเลข ไม่ใช่ string', () => pm.expect(booking.totalAmount).to.be.a('number'));",
+                  "",
+                  "pm.collectionVariables.set('bookingCode', booking.bookingCode);",
+                  "console.log('จองสำเร็จ:', booking.bookingCode, '฿' + booking.totalAmount);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. ดูใบยืนยันด้วยรหัสการจอง",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings/{{bookingCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings",
+                "{{bookingCode}}"
+              ]
+            },
+            "description": "หน้า /bookings/:code — รหัสรับทั้งพิมพ์เล็กและพิมพ์ใหญ่\n\nค่าเริ่มต้นคือ CNT-DEMO01 จาก seed ยิงได้เลยโดยไม่ต้องจองก่อน"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const booking = pm.response.json().data;",
+                  "",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ตรงกับรหัสที่ขอไป', () => pm.expect(booking.bookingCode).to.eql(pm.collectionVariables.get('bookingCode').trim().toUpperCase()));",
+                  "pm.test('มีข้อมูลงานติดมาด้วย', () => pm.expect(booking.event.title).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. ผังที่นั่งหลังจอง (ต้องเต็มแล้ว)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/zones/{{zoneId}}/seats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "zones",
+                "{{zoneId}}",
+                "seats"
+              ]
+            },
+            "description": "ยืนยันว่าที่นั่งที่จองไปถูก mark เป็น booked ทันที (ต้องรันข้อ 5 ก่อน)"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const seats = pm.response.json().data;",
+                  "const booked = JSON.parse(pm.collectionVariables.get('seatIdsJson'));",
+                  "",
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('ที่นั่งที่เพิ่งจองขึ้นสถานะ booked', () => {",
+                  "  pm.expect(seats.filter((s) => booked.includes(s.id)).every((s) => s.booked)).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "ลำดับเดียวกับที่ผู้ใช้กดบนเว็บ ตั้งแต่เปิดหน้าแรกจนได้รหัสการจอง"
+    },
+    {
+      "name": "กรณี Error",
+      "item": [
+        {
+          "name": "SEAT_TAKEN — ที่นั่งถูกจองตัดหน้าไปแล้ว",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings"
+              ]
+            },
+            "description": "409 ไม่ใช่ 400 เพราะข้อมูลถูกต้องแต่สถานการณ์เปลี่ยน — frontend ต้อง refresh ผังที่นั่งก่อน",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"seatIds\": {{takenSeatIdsJson}},\n  \"customerName\": \"สมชาย ใจดี\",\n  \"customerEmail\": \"somchai@example.com\",\n  \"customerPhone\": \"0812345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// จองที่นั่งหนึ่งที่ก่อน แล้ว request นี้จะยิงซ้ำที่นั่งเดิม",
+                  "// จึงเห็น 409 แน่นอน แม้จะยิง request นี้เดี่ยว ๆ",
+                  "const base = pm.collectionVariables.get('baseUrl');",
+                  "const zoneId = pm.collectionVariables.get('zoneId');",
+                  "",
+                  "pm.sendRequest(`${base}/api/zones/${zoneId}/seats`, (err, res) => {",
+                  "  if (err) { return; }",
+                  "  const seat = res.json().data.find((s) => !s.booked);",
+                  "  pm.collectionVariables.set('takenSeatIdsJson', JSON.stringify([seat.id]));",
+                  "",
+                  "  pm.sendRequest({",
+                  "    url: `${base}/api/bookings`,",
+                  "    method: 'POST',",
+                  "    header: { 'Content-Type': 'application/json' },",
+                  "    body: { mode: 'raw', raw: JSON.stringify({",
+                  "      eventId: pm.collectionVariables.get('eventId'),",
+                  "      zoneId,",
+                  "      seatIds: [seat.id],",
+                  "      customerName: 'Seat Taken Setup',",
+                  "      customerEmail: 'setup@example.com',",
+                  "      customerPhone: '0800000000',",
+                  "    }) },",
+                  "  }, () => {});",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409', () => pm.response.to.have.status(409));",
+                  "pm.test(\"code = SEAT_TAKEN\", () => pm.expect(pm.response.json().error.code).to.eql('SEAT_TAKEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DUPLICATE_SEAT — ส่งที่นั่งซ้ำในคำขอเดียว",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"seatIds\": [\"{{freeSeatId}}\", \"{{freeSeatId}}\"],\n  \"customerName\": \"สมชาย ใจดี\",\n  \"customerEmail\": \"somchai@example.com\",\n  \"customerPhone\": \"0812345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// หยิบที่นั่งว่างมาหนึ่งที่ ณ ตอนยิง เพื่อให้ได้ error code ที่ต้องการเสมอ",
+                  "const base = pm.collectionVariables.get('baseUrl');",
+                  "pm.sendRequest(`${base}/api/zones/${pm.collectionVariables.get('zoneId')}/seats`, (err, res) => {",
+                  "  if (err) { return; }",
+                  "  pm.collectionVariables.set('freeSeatId', res.json().data.find((s) => !s.booked).id);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"code = DUPLICATE_SEAT\", () => pm.expect(pm.response.json().error.code).to.eql('DUPLICATE_SEAT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEAT_NOT_IN_ZONE — ที่นั่งไม่อยู่ในโซนที่ระบุ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"seatIds\": [\"{{freeSeatId}}\", \"99999999-9999-9999-9999-999999999999\"],\n  \"customerName\": \"สมชาย ใจดี\",\n  \"customerEmail\": \"somchai@example.com\",\n  \"customerPhone\": \"0812345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// หยิบที่นั่งว่างมาหนึ่งที่ ณ ตอนยิง เพื่อให้ได้ error code ที่ต้องการเสมอ",
+                  "const base = pm.collectionVariables.get('baseUrl');",
+                  "pm.sendRequest(`${base}/api/zones/${pm.collectionVariables.get('zoneId')}/seats`, (err, res) => {",
+                  "  if (err) { return; }",
+                  "  pm.collectionVariables.set('freeSeatId', res.json().data.find((s) => !s.booked).id);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"code = SEAT_NOT_IN_ZONE\", () => pm.expect(pm.response.json().error.code).to.eql('SEAT_NOT_IN_ZONE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ZONE_MISMATCH — โซนไม่ได้อยู่ในคอนเสิร์ตนี้",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{otherEventId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"seatIds\": [\"{{freeSeatId}}\"],\n  \"customerName\": \"สมชาย ใจดี\",\n  \"customerEmail\": \"somchai@example.com\",\n  \"customerPhone\": \"0812345678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// หยิบที่นั่งว่างมาหนึ่งที่ ณ ตอนยิง เพื่อให้ได้ error code ที่ต้องการเสมอ",
+                  "const base = pm.collectionVariables.get('baseUrl');",
+                  "pm.sendRequest(`${base}/api/zones/${pm.collectionVariables.get('zoneId')}/seats`, (err, res) => {",
+                  "  if (err) { return; }",
+                  "  pm.collectionVariables.set('freeSeatId', res.json().data.find((s) => !s.booked).id);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"code = ZONE_MISMATCH\", () => pm.expect(pm.response.json().error.code).to.eql('ZONE_MISMATCH'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "INVALID_REQUEST — payload ไม่ผ่าน validation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings"
+              ]
+            },
+            "description": "ชื่อสั้นไป อีเมลผิดรูปแบบ เบอร์โทรมีขีด — เคสเดียวที่มี details ติดมา",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"seatIds\": [\"{{freeSeatId}}\"],\n  \"customerName\": \"ก\",\n  \"customerEmail\": \"ไม่ใช่อีเมล\",\n  \"customerPhone\": \"081-234-5678\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"code = INVALID_REQUEST\", () => pm.expect(pm.response.json().error.code).to.eql('INVALID_REQUEST'));",
+                  "",
+                  "const details = pm.response.json().error.details;",
+                  "pm.test('บอกผิดเป็นรายฟิลด์', () => pm.expect(details.map((d) => d.field)).to.have.members(['customerName', 'customerEmail', 'customerPhone']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "INVALID_ID — id ใน URL ไม่ใช่ UUID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/events/not-a-uuid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "events",
+                "not-a-uuid"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"code = INVALID_ID\", () => pm.expect(pm.response.json().error.code).to.eql('INVALID_ID'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "EVENT_NOT_FOUND — ไม่พบคอนเสิร์ต",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/events/99999999-9999-9999-9999-999999999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "events",
+                "99999999-9999-9999-9999-999999999999"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test(\"code = EVENT_NOT_FOUND\", () => pm.expect(pm.response.json().error.code).to.eql('EVENT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ZONE_NOT_FOUND — ไม่พบโซน",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/zones/99999999-9999-9999-9999-999999999999/seats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "zones",
+                "99999999-9999-9999-9999-999999999999",
+                "seats"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test(\"code = ZONE_NOT_FOUND\", () => pm.expect(pm.response.json().error.code).to.eql('ZONE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "BOOKING_NOT_FOUND — ไม่พบรายการจอง",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bookings/CNT-XXXXXX",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bookings",
+                "CNT-XXXXXX"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test(\"code = BOOKING_NOT_FOUND\", () => pm.expect(pm.response.json().error.code).to.eql('BOOKING_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "แต่ละข้อเตรียมสถานะที่ต้องใช้เองใน pre-request script จึงยิงเดี่ยว ๆ ได้"
+    }
+  ]
+}

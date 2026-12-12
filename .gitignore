@@ -1,0 +1,14 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+*.tsbuildinfo
+
+# os
+.DS_Store
+
+# local env ที่ไม่ใช่ค่าตั้งต้นของโปรเจกต์
+.env.local
+.env.*.local
