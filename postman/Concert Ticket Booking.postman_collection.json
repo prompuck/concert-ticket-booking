@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Concert Ticket Booking API",
-    "description": "API จองตั๋วคอนเสิร์ต (Express 5 + TypeScript + PostgreSQL)\n\n**ก่อนเริ่ม** — `docker compose up -d` แล้ว `cd backend && npm run dev`\n\n**ยิง request ไหนก่อนก็ได้** — collection มี pre-request script ที่ไปดึง eventId / zoneId / seatIds จริงมาเติมให้เองเมื่อยังไม่มีค่า จึงไม่ต้องไล่รันตามลำดับหรือก๊อป UUID เอง และกด Run collection ทีเดียวก็ได้\n\nทุก response สำเร็จอยู่ในรูป `{ \"data\": ... }` และ error อยู่ในรูป `{ \"error\": { \"code\", \"message\" } }` เสมอ — frontend ตัดสินใจจาก `code` ไม่ใช่ข้อความ",
+    "description": "API จองตั๋วคอนเสิร์ต (Next.js Route Handlers + TypeScript + PostgreSQL)\n\n**ก่อนเริ่ม** — `docker compose up -d` แล้ว `cd ticket-app && npm run dev`\n\n**ยิง request ไหนก่อนก็ได้** — collection มี pre-request script ที่ไปดึง eventId / zoneId / seatIds จริงมาเติมให้เองเมื่อยังไม่มีค่า จึงไม่ต้องไล่รันตามลำดับหรือก๊อป UUID เอง และกด Run collection ทีเดียวก็ได้\n\nทุก response สำเร็จอยู่ในรูป `{ \"data\": ... }` และ error อยู่ในรูป `{ \"error\": { \"code\", \"message\" } }` เสมอ — frontend ตัดสินใจจาก `code` ไม่ใช่ข้อความ",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
