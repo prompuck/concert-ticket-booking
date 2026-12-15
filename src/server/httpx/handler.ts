@@ -1,4 +1,5 @@
 import type { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { fail } from "./response";
 
@@ -25,4 +26,11 @@ export async function jsonBody(
   } catch {
     return { ok: false };
   }
+}
+
+// guid() ไม่บังคับ version/variant ตาม RFC แบบ uuid() — id ที่อ่านง่ายใน seed จึงผ่านได้เหมือนที่ PostgreSQL รับ
+const guid = z.guid();
+
+export function isId(value: string): boolean {
+  return guid.safeParse(value).success;
 }

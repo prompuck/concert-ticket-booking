@@ -1,17 +1,5 @@
-import { z } from "zod";
-
+// ไฟล์นี้ไม่ import zod เพราะ client import ค่าคงที่จากที่นี่ด้วย — schema ของ request อยู่ใน request.ts
 export const MAX_SEATS_PER_BOOKING = 8;
-
-export const createRequestSchema = z.object({
-  eventId: z.guid(),
-  zoneId: z.guid(),
-  seatIds: z.array(z.guid()).min(1).max(MAX_SEATS_PER_BOOKING),
-  customerName: z.string().trim().min(2).max(100),
-  customerEmail: z.string().trim().pipe(z.email()),
-  customerPhone: z.string().trim().regex(/^\d{10}$/, "ต้องเป็นตัวเลข 10 หลัก"),
-});
-
-export type CreateRequest = z.infer<typeof createRequestSchema>;
 
 export type Booking = {
   id: string;

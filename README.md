@@ -95,7 +95,6 @@ Next อ่าน `.env` ให้เองตั้งแต่ก่อน boo
 | ตัวแปร | ค่าเริ่มต้น | ใช้ทำอะไร |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgres://ticket:ticket@localhost:5434/ticket_booking?sslmode=disable` | ที่อยู่ฐานข้อมูล |
-| `NEXT_PUBLIC_API_URL` | ว่าง | ตั้งเฉพาะตอนต้องให้ browser ยิง API ไป origin อื่น ปกติปล่อยว่างแล้วยิง path ตรง ๆ |
 
 ไม่มี `PORT` กับ `CORS_ORIGIN` — API อยู่ origin เดียวกับหน้าเว็บ จึงไม่มี cross-origin ให้ต้องอนุญาต
 และพอร์ตเป็นของ Next (`npm run dev -- -p 4000` ถ้าอยากเปลี่ยน)
@@ -266,7 +265,7 @@ concert-ticket-booking/
     │   ├── SummaryBar.tsx          แถบสรุปราคา + ปุ่มหลัก (ติดอยู่ล่างจอ)
     │   └── StateMessage.tsx        หน้าตาตอน loading และตอน error
     └── lib/
-        ├── api.ts                  เรียก API + type ของข้อมูลทั้งหมด
+        ├── api.ts                  เรียก API (type ดึงมาจาก server/*/model.ts)
         ├── useAsync.ts             hook กลางสำหรับ loading / error / reload
         └── format.ts               จัดรูปแบบเงินบาทและวันที่ไทย
 ```
@@ -357,7 +356,7 @@ sql<number>`count(${seats.id}) filter (where ${bookingSeats.seatId} is null)`
 
 ## 4.6 การตรวจ Request
 
-ใช้ Zod ตรวจ payload ที่ขอบของระบบครั้งเดียว (`server/booking/model.ts`) แล้ว `z.infer` type ออกมาจาก schema เดียวกัน
+ใช้ Zod ตรวจ payload ที่ขอบของระบบครั้งเดียว (`server/booking/request.ts`) แล้ว `z.infer` type ออกมาจาก schema เดียวกัน
 กติกาการตรวจกับ type จึงเป็นของชิ้นเดียวกัน แก้ที่เดียวไม่มีทางหลุดจากกัน
 พ้นจากจุดนั้นไปแล้ว service มั่นใจได้ว่าข้อมูลถูกต้องแล้ว ไม่ต้องเช็กซ้ำ
 
@@ -370,7 +369,7 @@ UUID ตรวจด้วย `z.guid()` ไม่ใช่ `z.uuid()` — ต�
 
 ทุกหน้าเรียก API ตรงจาก browser ผ่าน `lib/api.ts` ซึ่งเป็น wrapper ของ `fetch` ที่
 
-- รวม base URL และ header ไว้ที่เดียว (ตอนนี้ base URL ว่าง เพราะ API อยู่ origin เดียวกัน)
+- รวม header ไว้ที่เดียว และยิง path ตรง ๆ เพราะ API อยู่ origin เดียวกัน
 - แปลง error body ให้เป็น `ApiError` ที่มี **`code`** ติดมาด้วย
 - แยกกรณีต่อ server ไม่ได้ออกมาเป็น `NETWORK_ERROR`
 
@@ -424,7 +423,7 @@ const { data, error, loading, reload } = useAsync(loadEvents);
 
 # 5. Test
 
-Integration test ยิงกับฐานข้อมูลจริงผ่าน `BookingService` ตรง ๆ ไม่ผ่าน HTTP
+Integration test ยิงกับฐานข้อมูลจริงผ่าน `createBooking` ตรง ๆ ไม่ผ่าน HTTP
 
 | เทสต์ | ครอบอะไร |
 | --- | --- |

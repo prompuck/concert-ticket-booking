@@ -4,7 +4,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { Db, Tx } from "../database/db";
 import { bookings, bookingSeats, events, seats, zones } from "../database/schema";
-import type { BookedSeat, Booking, CreateRequest } from "./model";
+import type { BookedSeat, Booking } from "./model";
+import type { CreateRequest } from "./request";
 
 export type BookingErrorCode = "SEAT_TAKEN" | "SEAT_NOT_IN_ZONE" | "ZONE_MISMATCH";
 
@@ -15,92 +16,88 @@ export class BookingError extends Error {
   }
 }
 
-export class BookingService {
-  constructor(private readonly db: Db) {}
+// กันที่นั่งซ้ำ 2 ชั้น: FOR UPDATE ใน lockSeats ให้คำขออื่นรอ และ UNIQUE (seat_id) เป็นด่านสุดท้ายที่ระดับ database
+export async function createBooking(db: Db, req: CreateRequest): Promise<Booking> {
+  const code = await db.transaction(async (tx) => {
+    const locked = await lockSeats(tx, req);
+    const total = locked.reduce((sum, seat) => sum + seat.price, 0);
+    const bookingCode = await uniqueBookingCode(tx);
 
-  // กันที่นั่งซ้ำ 2 ชั้น: FOR UPDATE ใน lockSeats ให้คำขออื่นรอ และ UNIQUE (seat_id) เป็นด่านสุดท้ายที่ระดับ database
-  async create(req: CreateRequest): Promise<Booking> {
-    const code = await this.db.transaction(async (tx) => {
-      const locked = await lockSeats(tx, req);
-      const total = locked.reduce((sum, seat) => sum + seat.price, 0);
-      const bookingCode = await uniqueBookingCode(tx);
-
-      const [booking] = await tx
-        .insert(bookings)
-        .values({
-          bookingCode,
-          eventId: req.eventId,
-          customerName: req.customerName,
-          customerEmail: req.customerEmail,
-          customerPhone: req.customerPhone,
-          totalAmount: total,
-        })
-        .returning({ id: bookings.id });
-
-      try {
-        // ใส่ทีเดียวทั้งชุด — ที่นั่งตัวใดตัวหนึ่งชน UNIQUE ก็ล้มทั้ง statement ตามเจตนา all-or-nothing
-        await tx.insert(bookingSeats).values(
-          locked.map((seat) => ({ bookingId: booking!.id, seatId: seat.id, price: seat.price })),
-        );
-      } catch (error) {
-        throw isUniqueViolation(error) ? new BookingError("SEAT_TAKEN") : error;
-      }
-
-      return bookingCode;
-    });
-
-    return (await this.getByCode(code))!; 
-  }
-
-  async getByCode(code: string): Promise<Booking | null> {
-    const rows = await this.db
-      .select({
-        id: bookings.id,
-        bookingCode: bookings.bookingCode,
-        status: bookings.status,
-        customerName: bookings.customerName,
-        customerEmail: bookings.customerEmail,
-        customerPhone: bookings.customerPhone,
-        totalAmount: bookings.totalAmount,
-        createdAt: bookings.createdAt,
-        event: {
-          id: events.id,
-          title: events.title,
-          artist: events.artist,
-          venue: events.venue,
-          showAt: events.showAt,
-        },
+    const [booking] = await tx
+      .insert(bookings)
+      .values({
+        bookingCode,
+        eventId: req.eventId,
+        customerName: req.customerName,
+        customerEmail: req.customerEmail,
+        customerPhone: req.customerPhone,
+        totalAmount: total,
       })
-      .from(bookings)
-      .innerJoin(events, eq(events.id, bookings.eventId))
-      .where(eq(bookings.bookingCode, code.trim().toUpperCase()));
+      .returning({ id: bookings.id });
 
-    const row = rows[0];
-    if (!row) {
-      return null;
+    try {
+      // ใส่ทีเดียวทั้งชุด — ที่นั่งตัวใดตัวหนึ่งชน UNIQUE ก็ล้มทั้ง statement ตามเจตนา all-or-nothing
+      await tx.insert(bookingSeats).values(
+        locked.map((seat) => ({ bookingId: booking!.id, seatId: seat.id, price: seat.price })),
+      );
+    } catch (error) {
+      throw isUniqueViolation(error) ? new BookingError("SEAT_TAKEN") : error;
     }
 
-    const booked = await this.db
-      .select({
-        id: seats.id,
-        zoneName: zones.name,
-        rowLabel: seats.rowLabel,
-        seatNumber: seats.seatNumber,
-        price: bookingSeats.price,
-      })
-      .from(bookingSeats)
-      .innerJoin(seats, eq(seats.id, bookingSeats.seatId))
-      .innerJoin(zones, eq(zones.id, seats.zoneId))
-      .where(eq(bookingSeats.bookingId, row.id))
-      .orderBy(seats.rowLabel, seats.seatNumber);
+    return bookingCode;
+  });
 
-    return {
-      ...row,
-      createdAt: row.createdAt.toISOString(),
-      event: { ...row.event, showAt: row.event.showAt.toISOString() },
-      seats: booked,
-    };
+  return (await getBookingByCode(db, code))!;
+}
+
+export async function getBookingByCode(db: Db, code: string): Promise<Booking | null> {
+  const rows = await db
+    .select({
+      id: bookings.id,
+      bookingCode: bookings.bookingCode,
+      status: bookings.status,
+      customerName: bookings.customerName,
+      customerEmail: bookings.customerEmail,
+      customerPhone: bookings.customerPhone,
+      totalAmount: bookings.totalAmount,
+      createdAt: bookings.createdAt,
+      event: {
+        id: events.id,
+        title: events.title,
+        artist: events.artist,
+        venue: events.venue,
+        showAt: events.showAt,
+      },
+    })
+    .from(bookings)
+    .innerJoin(events, eq(events.id, bookings.eventId))
+    .where(eq(bookings.bookingCode, code.trim().toUpperCase()));
+
+  const row = rows[0];
+  if (!row) {
+    return null;
   }
+
+  const booked = await db
+    .select({
+      id: seats.id,
+      zoneName: zones.name,
+      rowLabel: seats.rowLabel,
+      seatNumber: seats.seatNumber,
+      price: bookingSeats.price,
+    })
+    .from(bookingSeats)
+    .innerJoin(seats, eq(seats.id, bookingSeats.seatId))
+    .innerJoin(zones, eq(zones.id, seats.zoneId))
+    .where(eq(bookingSeats.bookingId, row.id))
+    .orderBy(seats.rowLabel, seats.seatNumber);
+
+  return {
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    event: { ...row.event, showAt: row.event.showAt.toISOString() },
+    seats: booked,
+  };
 }
 
 // ORDER BY s.id ไม่ได้ใส่เพื่อความสวยงาม แต่ให้ทุก transaction ล็อกในลำดับเดียวกัน ไม่งั้นเกิด deadlock

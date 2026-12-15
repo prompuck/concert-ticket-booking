@@ -1,73 +1,11 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
+import type { Booking } from "@/server/booking/model";
+import type { CreateRequest } from "@/server/booking/request";
+import type { Event, EventDetail, Seat } from "@/server/event/model";
 
-export type EventSummary = {
-  id: string;
-  title: string;
-  artist: string;
-  venue: string;
-  description: string;
-  posterUrl: string;
-  showAt: string;
-  minPrice: number;
-  maxPrice: number;
-  seatsLeft: number;
-};
-
-export type Zone = {
-  id: string;
-  name: string;
-  price: number;
-  color: string;
-  rowCount: number;
-  seatsPerRow: number;
-  totalSeats: number;
-  availableSeats: number;
-};
-
-export type EventDetail = EventSummary & { zones: Zone[] };
-
-export type Seat = {
-  id: string;
-  rowLabel: string;
-  seatNumber: number;
-  booked: boolean;
-};
-
-export type BookedSeat = {
-  id: string;
-  zoneName: string;
-  rowLabel: string;
-  seatNumber: number;
-  price: number;
-};
-
-export type Booking = {
-  id: string;
-  bookingCode: string;
-  status: string;
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  totalAmount: number;
-  createdAt: string;
-  event: {
-    id: string;
-    title: string;
-    artist: string;
-    venue: string;
-    showAt: string;
-  };
-  seats: BookedSeat[];
-};
-
-export type CreateBookingPayload = {
-  eventId: string;
-  zoneId: string;
-  seatIds: string[];
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-};
+// type มาจากฝั่ง server ที่เดียว — export type ถูกลบทิ้งตอน compile ส่วน model.ts ไม่ import zod จึงไม่ลากโค้ด server เข้า browser
+export type { Booking, BookedSeat } from "@/server/booking/model";
+export { MAX_SEATS_PER_BOOKING } from "@/server/booking/model";
+export type { Event, EventDetail, Seat, Zone } from "@/server/event/model";
 
 export class ApiError extends Error {
   constructor(
@@ -82,7 +20,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await fetch(path, {
       ...init,
       headers: { "Content-Type": "application/json", ...init?.headers },
       cache: "no-store",
@@ -104,15 +42,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  listEvents: () => request<EventSummary[]>("/api/events"),
+  listEvents: () => request<Event[]>("/api/events"),
   getEvent: (id: string) => request<EventDetail>(`/api/events/${id}`),
   listSeats: (zoneId: string) => request<Seat[]>(`/api/zones/${zoneId}/seats`),
   getBooking: (code: string) => request<Booking>(`/api/bookings/${code}`),
-  createBooking: (payload: CreateBookingPayload) =>
+  createBooking: (payload: CreateRequest) =>
     request<Booking>("/api/bookings", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 };
-
-export const MAX_SEATS_PER_BOOKING = 8;

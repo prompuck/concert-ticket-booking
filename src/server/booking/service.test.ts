@@ -7,22 +7,20 @@ import { migrate } from "../database/migrate";
 import { connect, type PgPool } from "../database/pool";
 import { bookingSeats, bookings, seats, zones } from "../database/schema";
 import * as schema from "../database/schema";
-import type { CreateRequest } from "./model";
-import { BookingService, isUniqueViolation } from "./service";
+import type { CreateRequest } from "./request";
+import { createBooking, getBookingByCode, isUniqueViolation } from "./service";
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!TEST_DATABASE_URL)("BookingService", () => {
+describe.skipIf(!TEST_DATABASE_URL)("createBooking", () => {
   let pool: PgPool;
   let db: Db;
-  let service: BookingService;
 
   beforeAll(async () => {
     // ไม่ใช้ getDb() เพราะ test ต่อคนละฐานข้อมูลกับที่แอปใช้ และไม่ควรไปแตะ cache บน globalThis
     pool = await connect(TEST_DATABASE_URL!);
     await migrate(pool);
     db = drizzle(pool, { schema });
-    service = new BookingService(db);
   });
 
   afterAll(async () => {
@@ -62,18 +60,18 @@ describe.skipIf(!TEST_DATABASE_URL)("BookingService", () => {
   it("จองสำเร็จและอ่านกลับด้วยรหัสการจองได้", async () => {
     const { eventId, zoneId, seatIds } = await freeSeats(2);
 
-    const booking = await service.create(request(eventId, zoneId, seatIds));
+    const booking = await createBooking(db, request(eventId, zoneId, seatIds));
 
     expect(booking.seats).toHaveLength(seatIds.length);
     expect(booking.totalAmount).toBe(booking.seats.reduce((sum, seat) => sum + seat.price, 0));
-    expect(await service.getByCode(booking.bookingCode)).toMatchObject({ id: booking.id });
+    expect(await getBookingByCode(db, booking.bookingCode)).toMatchObject({ id: booking.id });
   });
 
   it("ยิงพร้อมกัน 10 คำขอบนที่นั่งชุดเดียวกัน สำเร็จได้แค่รายการเดียว", async () => {
     const { eventId, zoneId, seatIds } = await freeSeats(2);
     const req = request(eventId, zoneId, seatIds);
 
-    const results = await Promise.allSettled(Array.from({ length: 10 }, () => service.create(req)));
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () => createBooking(db, req)));
 
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     for (const result of results.filter((result) => result.status === "rejected")) {
@@ -84,8 +82,8 @@ describe.skipIf(!TEST_DATABASE_URL)("BookingService", () => {
   // ด่านที่สองจะทำงานก็ต่อเมื่ออ่านรหัส error ที่ Drizzle ห่อไว้อีกชั้นออก — เทสต์นี้กันไม่ให้ด่านนี้เงียบหายไป
   it("อ่าน unique violation ที่ Drizzle ห่อไว้อีกชั้นออก", async () => {
     const { eventId, zoneId, seatIds } = await freeSeats(2);
-    const first = await service.create(request(eventId, zoneId, [seatIds[0]!]));
-    const second = await service.create(request(eventId, zoneId, [seatIds[1]!]));
+    const first = await createBooking(db, request(eventId, zoneId, [seatIds[0]!]));
+    const second = await createBooking(db, request(eventId, zoneId, [seatIds[1]!]));
 
     const [row] = await db
       .select({ id: bookings.id })
@@ -114,7 +112,7 @@ describe.skipIf(!TEST_DATABASE_URL)("BookingService", () => {
       .limit(1);
 
     await expect(
-      service.create(request(eventId, zoneId, [...seatIds, other[0]!.id])),
+      createBooking(db, request(eventId, zoneId, [...seatIds, other[0]!.id])),
     ).rejects.toMatchObject({ code: "SEAT_NOT_IN_ZONE" });
   });
 });

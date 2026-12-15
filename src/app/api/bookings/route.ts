@@ -1,7 +1,7 @@
 import type { ZodError } from "zod";
 
-import { createRequestSchema } from "@/server/booking/model";
-import { BookingError, type BookingErrorCode, BookingService } from "@/server/booking/service";
+import { createRequestSchema } from "@/server/booking/request";
+import { BookingError, type BookingErrorCode, createBooking } from "@/server/booking/service";
 import { getDb } from "@/server/database/db";
 import { jsonBody, route } from "@/server/httpx/handler";
 import { fail, ok } from "@/server/httpx/response";
@@ -30,10 +30,8 @@ export const POST = route(async (req: Request) => {
     return fail(400, "DUPLICATE_SEAT", "มีที่นั่งซ้ำกันในคำขอจอง");
   }
 
-  const service = new BookingService(await getDb());
-
   try {
-    return ok(await service.create(parsed.data), 201);
+    return ok(await createBooking(await getDb(), parsed.data), 201);
   } catch (error) {
     if (!(error instanceof BookingError)) {
       throw error;
