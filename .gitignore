@@ -4,11 +4,24 @@ node_modules/
 # build output
 .next/
 out/
+build/
 *.tsbuildinfo
+next-env.d.ts
+
+# testing
+coverage/
+
+# debug
+npm-debug.log*
 
 # os
 .DS_Store
+*.pem
 
-# local env ที่ไม่ใช่ค่าตั้งต้นของโปรเจกต์
+# vercel
+.vercel
+
+# .env มีแค่ค่าสำหรับรันบนเครื่อง ไม่มีความลับ จึงเก็บไว้ใน repo ให้ clone แล้วรันได้เลย
+# ค่าส่วนตัวให้ใส่ใน .env.local แทน
 .env.local
 .env.*.local

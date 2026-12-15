@@ -47,7 +47,6 @@ docker compose up -d
 ทั้งสองส่วนอยู่ในแอป Next ตัวเดียวกัน จึงขึ้นพร้อมกันด้วยคำสั่งเดียว
 
 ```bash
-cd ticket-app
 npm install
 npm run dev
 ```
@@ -56,8 +55,8 @@ npm run dev
 
 | ส่วน | โค้ดอยู่ที่ | คำสั่งรัน | ตรวจว่าขึ้นแล้ว | คำอธิบายการทำงาน |
 | --- | --- | --- | --- | --- |
-| **Backend** (REST API + ฐานข้อมูล) | `ticket-app/app/api/` (ชั้น HTTP) + `ticket-app/server/` (ตรรกะ + Drizzle) | `npm run dev` | `curl localhost:3000/api/events` ได้ JSON | [หัวข้อ 4.2–4.6](#42-ลำดับตอนเริ่มระบบ) |
-| **Frontend** (หน้าเว็บ) | `ticket-app/app/` (หน้า) + `components/` + `lib/` | คำสั่งเดียวกัน | เปิด http://localhost:3000 | [หัวข้อ 4.7–4.11](#47-การคุยกับ-api-จากฝั่ง-browser) |
+| **Backend** (REST API + ฐานข้อมูล) | `src/app/api/` (ชั้น HTTP) + `src/server/` (ตรรกะ + Drizzle) | `npm run dev` | `curl localhost:3000/api/events` ได้ JSON | [หัวข้อ 4.2–4.6](#42-ลำดับตอนเริ่มระบบ) |
+| **Frontend** (หน้าเว็บ) | `src/app/` (หน้า) + `src/components/` + `src/lib/` | คำสั่งเดียวกัน | เปิด http://localhost:3000 | [หัวข้อ 4.7–4.11](#47-การคุยกับ-api-จากฝั่ง-browser) |
 
 ตรวจสถานะรวมด้วย
 
@@ -77,7 +76,7 @@ curl localhost:3000/health
 
 ### คำสั่งทั้งหมด
 
-ทุกคำสั่งรันจากโฟลเดอร์ `ticket-app/`
+ทุกคำสั่งรันจาก root ของโปรเจกต์
 
 | คำสั่ง | ใช้ทำอะไร |
 | --- | --- |
@@ -90,13 +89,12 @@ curl localhost:3000/health
 
 ## 1.3 ค่า Config
 
-ไฟล์ `ticket-app/.env` ติดมากับ repo แล้ว (เป็นค่าสำหรับรันบนเครื่อง ไม่มีความลับจริง) clone มาแล้วรันได้เลย
+ไฟล์ `.env` ติดมากับ repo แล้ว (เป็นค่าสำหรับรันบนเครื่อง ไม่มีความลับจริง) clone มาแล้วรันได้เลย
 Next อ่าน `.env` ให้เองตั้งแต่ก่อน boot และ environment variable ของเครื่องทับค่าใน `.env` เสมอ
 
 | ตัวแปร | ค่าเริ่มต้น | ใช้ทำอะไร |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgres://ticket:ticket@localhost:5434/ticket_booking?sslmode=disable` | ที่อยู่ฐานข้อมูล |
-| `NEXT_PUBLIC_API_URL` | ว่าง | ตั้งเฉพาะตอนต้องให้ browser ยิง API ไป origin อื่น ปกติปล่อยว่างแล้วยิง path ตรง ๆ |
 
 ไม่มี `PORT` กับ `CORS_ORIGIN` — API อยู่ origin เดียวกับหน้าเว็บ จึงไม่มี cross-origin ให้ต้องอนุญาต
 และพอร์ตเป็นของ Next (`npm run dev -- -p 4000` ถ้าอยากเปลี่ยน)
@@ -219,53 +217,57 @@ curl -X POST localhost:3000/api/bookings \
 # 4. คำอธิบายการทำงาน
 
 หัวข้อ 4.2–4.6 เป็นฝั่ง **Backend** และ 4.7–4.11 เป็นฝั่ง **Frontend**
-path ทั้งหมดในหัวข้อนี้อ้างจากโฟลเดอร์ `ticket-app/`
+path ทั้งหมดในหัวข้อนี้อ้างจากโฟลเดอร์ `src/`
 
 ## 4.1 โครงสร้างไฟล์
 
 ```
-ticket-app/
-├── instrumentation.ts              ต่อฐานข้อมูล + รัน migration ตอนโปรเซสขึ้น
-├── instrumentation-client.ts       ว่าง — กัน Next เอา instrumentation.ts ลง browser bundle
+concert-ticket-booking/
+├── docker-compose.yml              PostgreSQL สำหรับรันบนเครื่อง
+├── postman/                        collection สำหรับยิง API
+├── .env                            ค่า config สำหรับรันบนเครื่อง
 ├── next.config.ts
 ├── vitest.config.mts
-├── app/
-│   ├── layout.tsx                  โครงหน้าเว็บ: header, footer, ฟอนต์, ธีม
-│   ├── page.tsx                    หน้ารายการคอนเสิร์ต
-│   ├── events/[id]/page.tsx        หน้าจองตั๋ว (ส่งต่อให้ BookingFlow)
-│   ├── bookings/[code]/page.tsx    หน้าจองสำเร็จ (ส่งต่อให้ BookingResult)
-│   ├── health/route.ts             health check
-│   └── api/                        ชั้น HTTP ของ API — รับ/ตอบอย่างเดียว ไม่มี SQL
-│       ├── events/route.ts
-│       ├── events/[id]/route.ts
-│       ├── zones/[id]/seats/route.ts
-│       ├── bookings/route.ts
-│       ├── bookings/[code]/route.ts
-│       └── [...rest]/route.ts      404 แบบ JSON สำหรับ /api/* ที่ไม่มีจริง
-├── server/                         โค้ดฝั่งเซิร์ฟเวอร์ ไม่รู้จัก Request/Response
-│   ├── config.ts                   อ่าน environment
-│   ├── database/
-│   │   ├── schema.ts               โครงตารางที่ Drizzle ใช้ประกอบ query
-│   │   ├── db.ts                   สร้าง Drizzle instance ครั้งเดียวต่อโปรเซส
-│   │   ├── pool.ts                 connection pool ของ node-postgres
-│   │   ├── migrate.ts              migration runner
-│   │   └── migrations/             ไฟล์ .sql
-│   ├── httpx/                      รูปแบบ response กลาง + ตัวครอบจับ error
-│   ├── event/                      คอนเสิร์ต โซน และที่นั่ง — อ่านอย่างเดียว
-│   └── booking/                    การจอง — มี business logic และคุม transaction
-├── components/
-│   ├── BookingFlow.tsx             คุมขั้นตอนการจองทั้ง 3 สเต็ป
-│   ├── BookingResult.tsx           ใบยืนยันการจอง
-│   ├── ZoneSelector.tsx            รายการประเภทบัตร
-│   ├── SeatMap.tsx                 ผังที่นั่ง
-│   ├── CustomerForm.tsx            ฟอร์มข้อมูลผู้จอง
-│   ├── StepIndicator.tsx           แถบบอกว่าอยู่สเต็ปไหน
-│   ├── SummaryBar.tsx              แถบสรุปราคา + ปุ่มหลัก (ติดอยู่ล่างจอ)
-│   └── StateMessage.tsx            หน้าตาตอน loading และตอน error
-└── lib/
-    ├── api.ts                      เรียก API + type ของข้อมูลทั้งหมด
-    ├── useAsync.ts                 hook กลางสำหรับ loading / error / reload
-    └── format.ts                   จัดรูปแบบเงินบาทและวันที่ไทย
+└── src/
+    ├── instrumentation.ts          ต่อฐานข้อมูล + รัน migration ตอนโปรเซสขึ้น
+    ├── instrumentation-client.ts   ว่าง — กัน Next เอา instrumentation.ts ลง browser bundle
+    ├── app/
+    │   ├── layout.tsx              โครงหน้าเว็บ: header, footer, ฟอนต์, ธีม
+    │   ├── page.tsx                หน้ารายการคอนเสิร์ต
+    │   ├── events/[id]/page.tsx    หน้าจองตั๋ว (ส่งต่อให้ BookingFlow)
+    │   ├── bookings/[code]/page.tsx หน้าจองสำเร็จ (ส่งต่อให้ BookingResult)
+    │   ├── health/route.ts         health check
+    │   └── api/                    ชั้น HTTP ของ API — รับ/ตอบอย่างเดียว ไม่มี SQL
+    │       ├── events/route.ts
+    │       ├── events/[id]/route.ts
+    │       ├── zones/[id]/seats/route.ts
+    │       ├── bookings/route.ts
+    │       ├── bookings/[code]/route.ts
+    │       └── [...rest]/route.ts  404 แบบ JSON สำหรับ /api/* ที่ไม่มีจริง
+    ├── server/                     โค้ดฝั่งเซิร์ฟเวอร์ ไม่รู้จัก Request/Response
+    │   ├── config.ts               อ่าน environment
+    │   ├── database/
+    │   │   ├── schema.ts           โครงตารางที่ Drizzle ใช้ประกอบ query
+    │   │   ├── db.ts               สร้าง Drizzle instance ครั้งเดียวต่อโปรเซส
+    │   │   ├── pool.ts             connection pool ของ node-postgres
+    │   │   ├── migrate.ts          migration runner
+    │   │   └── migrations/         ไฟล์ .sql
+    │   ├── httpx/                  รูปแบบ response กลาง + ตัวครอบจับ error
+    │   ├── event/                  คอนเสิร์ต โซน และที่นั่ง — อ่านอย่างเดียว
+    │   └── booking/                การจอง — มี business logic และคุม transaction
+    ├── components/
+    │   ├── BookingFlow.tsx         คุมขั้นตอนการจองทั้ง 3 สเต็ป
+    │   ├── BookingResult.tsx       ใบยืนยันการจอง
+    │   ├── ZoneSelector.tsx        รายการประเภทบัตร
+    │   ├── SeatMap.tsx             ผังที่นั่ง
+    │   ├── CustomerForm.tsx        ฟอร์มข้อมูลผู้จอง
+    │   ├── StepIndicator.tsx       แถบบอกว่าอยู่สเต็ปไหน
+    │   ├── SummaryBar.tsx          แถบสรุปราคา + ปุ่มหลัก (ติดอยู่ล่างจอ)
+    │   └── StateMessage.tsx        หน้าตาตอน loading และตอน error
+    └── lib/
+        ├── api.ts                  เรียก API (type ดึงมาจาก server/*/model.ts)
+        ├── useAsync.ts             hook กลางสำหรับ loading / error / reload
+        └── format.ts               จัดรูปแบบเงินบาทและวันที่ไทย
 ```
 
 `app/` กับ `server/` แยกกันตั้งใจ — ไฟล์ใน `server/` ไม่ import อะไรจาก `next/server` เลย (ยกเว้น `httpx/`)
@@ -354,7 +356,7 @@ sql<number>`count(${seats.id}) filter (where ${bookingSeats.seatId} is null)`
 
 ## 4.6 การตรวจ Request
 
-ใช้ Zod ตรวจ payload ที่ขอบของระบบครั้งเดียว (`server/booking/model.ts`) แล้ว `z.infer` type ออกมาจาก schema เดียวกัน
+ใช้ Zod ตรวจ payload ที่ขอบของระบบครั้งเดียว (`server/booking/request.ts`) แล้ว `z.infer` type ออกมาจาก schema เดียวกัน
 กติกาการตรวจกับ type จึงเป็นของชิ้นเดียวกัน แก้ที่เดียวไม่มีทางหลุดจากกัน
 พ้นจากจุดนั้นไปแล้ว service มั่นใจได้ว่าข้อมูลถูกต้องแล้ว ไม่ต้องเช็กซ้ำ
 
@@ -367,7 +369,7 @@ UUID ตรวจด้วย `z.guid()` ไม่ใช่ `z.uuid()` — ต�
 
 ทุกหน้าเรียก API ตรงจาก browser ผ่าน `lib/api.ts` ซึ่งเป็น wrapper ของ `fetch` ที่
 
-- รวม base URL และ header ไว้ที่เดียว (ตอนนี้ base URL ว่าง เพราะ API อยู่ origin เดียวกัน)
+- รวม header ไว้ที่เดียว และยิง path ตรง ๆ เพราะ API อยู่ origin เดียวกัน
 - แปลง error body ให้เป็น `ApiError` ที่มี **`code`** ติดมาด้วย
 - แยกกรณีต่อ server ไม่ได้ออกมาเป็น `NETWORK_ERROR`
 
@@ -421,7 +423,7 @@ const { data, error, loading, reload } = useAsync(loadEvents);
 
 # 5. Test
 
-Integration test ยิงกับฐานข้อมูลจริงผ่าน `BookingService` ตรง ๆ ไม่ผ่าน HTTP
+Integration test ยิงกับฐานข้อมูลจริงผ่าน `createBooking` ตรง ๆ ไม่ผ่าน HTTP
 
 | เทสต์ | ครอบอะไร |
 | --- | --- |
@@ -431,7 +433,6 @@ Integration test ยิงกับฐานข้อมูลจริงผ่
 | ปฏิเสธที่นั่งที่ไม่ได้อยู่ในโซนที่ระบุ | ตรวจความสัมพันธ์ที่นั่ง/โซน |
 
 ```bash
-cd ticket-app
 TEST_DATABASE_URL='postgres://ticket:ticket@localhost:5434/ticket_booking?sslmode=disable' npm test
 ```
 
