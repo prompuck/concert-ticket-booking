@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg"],
   // ไฟล์ .sql ไม่มีใคร import จึงไม่ถูก trace เข้า build output ต้องสั่งให้ติดไปด้วยเอง
   outputFileTracingIncludes: {
-    "/**/*": ["./server/database/migrations/**"],
+    "/**/*": ["./src/server/database/migrations/**"],
   },
   images: {
     remotePatterns: [{ protocol: "https", hostname: "images.unsplash.com" }],

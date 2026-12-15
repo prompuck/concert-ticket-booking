@@ -15,7 +15,7 @@ Next.js (browser)  ──REST/JSON──▶  Next.js Route Handlers  ──pg─
 หน้าเว็บกับ API อยู่ในแอป Next ตัวเดียวกัน รันโปรเซสเดียว แต่ยังคุยกันผ่าน REST/JSON เหมือนเดิม
 สัญญาของ API จึงไม่ผูกกับ React — ถ้าวันหนึ่งต้องมีแอปมือถือก็ใช้ API ชุดเดิมได้เลย
 
-โค้ดฝั่งเซิร์ฟเวอร์อยู่ใน `ticket-app/server/` แยกจาก `app/` ที่เป็นชั้น HTTP
+โค้ดฝั่งเซิร์ฟเวอร์อยู่ใน `src/server/` แยกจาก `src/app/` ที่เป็นชั้น HTTP
 ชั้น repository/service จึงไม่รู้จัก Request/Response และถูกเรียกจากเทสต์ได้ตรง ๆ
 การคุยฐานข้อมูลผ่าน Drizzle ORM ซึ่งประกอบ SQL ให้จากโครงตารางที่ประกาศไว้ใน `server/database/schema.ts`
 
@@ -79,7 +79,7 @@ events ──< zones ──< seats
 ## 4. การกันจองที่นั่งซ้ำ
 
 เป็นหัวใจของระบบจองตั๋ว ถ้ามีคนกดจองที่นั่งเดียวกันพร้อมกัน ต้องสำเร็จแค่คนเดียว
-ระบบป้องกันไว้ 2 ชั้น (โค้ดอยู่ที่ `ticket-app/server/booking/service.ts`)
+ระบบป้องกันไว้ 2 ชั้น (โค้ดอยู่ที่ `src/server/booking/service.ts`)
 
 ### ชั้นที่ 1 — ล็อกแถวระหว่าง transaction
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import type { PgPool } from "./pool";
 
 // Next bundle โค้ดฝั่ง server ใหม่ import.meta.url จึงไม่ชี้ไฟล์จริงบนดิสก์ — อ้างจาก cwd แทน
-const migrationsDir = path.join(process.cwd(), "server", "database", "migrations");
+const migrationsDir = path.join(process.cwd(), "src", "server", "database", "migrations");
 
 export async function migrate(db: PgPool): Promise<void> {
   await db.query(`
